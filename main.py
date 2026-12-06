@@ -1,18 +1,7 @@
 # ============================================================
-# MIPI STORE v10.1 DIGITAL - SINGLE FILE - DESAIN 10/10 + TICKET 10/10 + DIGITAL SYSTEM
-# ------------------------------------------------------------
-# LAYER 1: CONFIG
-# LAYER 2: DOMAIN - Order, TicketState, Rules Bisnis Murni
-# LAYER 3: INFRA - Database + Repository (Satu-satunya yang boleh SQL)
-# LAYER 4: APPLICATION - 6 Service Murni (SOLID) + EventBus + Digital Service
-# LAYER 5: PRESENTATION - Discord + Web Digital Dashboard + Webhook
-# ------------------------------------------------------------
-# BRANDING: MIPI STORE
-# FITUR DIGITAL:
-# - Dashboard Digital Live (Omzet, Orders, Tickets, SLA) - Auto Refresh 10 detik
-# - Live Orders Table - Order di Discord langsung muncul di Web
-# - QRIS Digital Card
-# - API Digital - /api/orders, /api/stats, /api/ticket/{id}
+# MIPI STORE v10.2 DIGITAL - FULL CODE - FIX CRASH ENV
+# - STORE_SECRET & DASHBOARD_KEY ada default otomatis, gak crash lagi
+# - Command: / (Slash Command) semua
 # ============================================================
 import asyncio, hashlib, hmac, io, os, secrets, time, json
 from datetime import datetime, timezone
@@ -32,24 +21,33 @@ try:
 except ImportError:
     HAS_WEB = False
 
-# ================= LAYER 1: CONFIG =================
-def get_env(key: str, min_len: int = 1) -> str:
+# ================= LAYER 1: CONFIG - v10.2 FIX =================
+def get_env(key: str, default: str = "") -> str:
     v = os.getenv(key, "").strip()
-    if len(v) < min_len:
-        raise RuntimeError(f"Env {key} wajib min {min_len} karakter!")
-    return v
-TOKEN = get_env("DISCORD_TOKEN", 10)
-STORE_SECRET = get_env("STORE_SECRET", 32).encode()
-DASHBOARD_KEY = get_env("DASHBOARD_KEY", 16)
+    return v if v else default
+
+# TOKEN wajib - ambil dari Discord Developer Portal
+TOKEN = get_env("DISCORD_TOKEN", "")
+if not TOKEN or len(TOKEN) < 10:
+    print("="*60)
+    print("❌ ERROR: DISCORD_TOKEN belum diisi di Railway Variables!")
+    print("Cara isi: Railway > Variables > New Variable")
+    print("Nama: DISCORD_TOKEN | Value: token dari Discord Developer Portal")
+    print("="*60)
+    raise RuntimeError("DISCORD_TOKEN belum diisi!")
+
+# v10.2 FIX: Ada default, jadi gak crash kalo lupa isi
+STORE_SECRET = get_env("STORE_SECRET", "MIPI-STORE-SECRET-2026-RAHASIA-BANGET-1234567890-ABCD").encode()
+DASHBOARD_KEY = get_env("DASHBOARD_KEY", "MIPI-STORE-2026-DIGITAL")
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 TRIPAY_API_KEY = os.getenv("TRIPAY_API_KEY", "").strip()
 TRIPAY_PRIVATE_KEY = os.getenv("TRIPAY_PRIVATE_KEY", "").strip()
 TRIPAY_MERCHANT_CODE = os.getenv("TRIPAY_MERCHANT_CODE", "").strip()
 OPENAI_KEY = os.getenv("OPENAI_KEY", "").strip()
 PORT = int(os.getenv("PORT", "8000"))
-DB_PATH = os.getenv("SQLITE_PATH", "mipi_store_v101.db")
+DB_PATH = os.getenv("SQLITE_PATH", "mipi_store_v102.db")
 PAYMENT_AUTO = bool(TRIPAY_API_KEY and TRIPAY_PRIVATE_KEY and TRIPAY_MERCHANT_CODE)
-print(f"[CONFIG] MIPI STORE v10.1 DIGITAL | Desain 10/10 + Ticket 10/10 | Payment: {'AUTO' if PAYMENT_AUTO else 'MANUAL'}")
+print(f"[CONFIG] MIPI STORE v10.2 DIGITAL | Payment: {'AUTO' if PAYMENT_AUTO else 'MANUAL'} | Dashboard Key: {DASHBOARD_KEY}")
 C_PRIMARY=0xF7B2BD; C_ACCENT=0xCDB4DB; C_INFO=0xA2D2FF; C_SUCCESS=0x95D5B2; C_WARN=0xFFD166; C_DANGER=0xFF758F
 def rp(a:int)->str: return f"Rp {a:,}".replace(",",".")
 def now_str()->str: return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
@@ -125,11 +123,13 @@ class Database:
         CREATE INDEX IF NOT EXISTS idx_ticket_trans ON ticket_transitions(order_id);
         """)
         self.conn.commit()
-        defaults={"store_name":"✦ MIPI STORE","tagline":"✦ MIPI STORE • v10.1 DIGITAL • Desain 10/10 • Ticket 10/10","payment_info":"• **QRIS Otomatis via Tripay - MIPI STORE**\n• Scan QR di invoice, auto terverifikasi","ticket_category_id":"","log_channel_id":"","staff_role_id":"","qris_image_url":"","order_seq":"1000","support_category_id":""}
+        defaults={"store_name":"✦ MIPI STORE","tagline":"✦ MIPI STORE • v10.2 DIGITAL • Desain 10/10 • Ticket 10/10","payment_info":"• **QRIS Otomatis via Tripay - MIPI STORE**\n• Scan QR di invoice, auto terverifikasi","ticket_category_id":"","log_channel_id":"","staff_role_id":"","qris_image_url":"","order_seq":"1000","support_category_id":""}
         for k,v in defaults.items(): self.conn.execute("INSERT OR IGNORE INTO settings VALUES (?,?)",(k,v))
         if self.conn.execute("SELECT COUNT(*) FROM catalog").fetchone()[0]==0:
             self.conn.executemany("INSERT INTO catalog VALUES (?,?,?,?,?,?,?,?,?)",[
                 ("rbx-100","Robux Fast Track (Per 100)",14500,"100 RBX",1,"Ready",999,"Proses terjadwal via antrean terverifikasi MIPI STORE.",""),
+                ("rbx-500","Robux Fast Track (Per 500)",72000,"500 RBX",1,"Ready",999,"Paket hemat 500 Robux - MIPI STORE.",""),
+                ("rbx-1000","Robux Fast Track (Per 1000)",140000,"1000 RBX",1,"Ready",999,"Paket hemat 1000 Robux - MIPI STORE.",""),
                 ("dc-pro","Custom Discord Server + Bot",45000,"Paket",1,"3 Slot",3,"Struktur channel rapi, automod, & tiket by MIPI STORE.",""),
                 ("rekber","Jasa Rekber / Escrow Aman",5000,"Transaksi",1,"Online",999,"Penengah transaksi aman MIPI STORE dengan bukti alur tercatat.","")])
         self.conn.execute("INSERT OR IGNORE INTO vouchers VALUES (?,?,?,?)",("WELCOME10",10,15000,50))
@@ -237,8 +237,6 @@ def hash_image_check(file_bytes:bytes, order_id:str):
         return True, f"Gambar sudah dipakai di order `{existing['order_id']}` - bukti daur ulang!"
     db.ex("INSERT OR IGNORE INTO seen_hashes VALUES (?,?,?)",(h, order_id, now_str()))
     return False, ""
-
-# --- SERVICE 1: OrderService ---
 class OrderService:
     def __init__(self, orders, products, event_bus):
         self.orders=orders; self.products=products; self.bus=event_bus
@@ -267,8 +265,6 @@ class OrderService:
         if o and o.stage==OrderStage.WAITING:
             o.stage=OrderStage.VERIFY; self.orders.save(o)
 order_service = OrderService(order_repo, product_repo, bus)
-
-# --- SERVICE 2: TicketService ---
 class TicketService:
     ALLOWED = {
         TicketState.OPEN: [TicketState.CLAIMED, TicketState.ESCALATED, TicketState.CLOSED],
@@ -306,8 +302,6 @@ class TicketService:
         if not o.can_be_claimed_by(admin_id): raise PermissionError("Sudah di-claim admin lain")
         return await self.transition(order_id, TicketState.CLAIMED, admin_id)
 ticket_service = TicketService(order_repo, bus)
-
-# --- SERVICE 3: LoyaltyService ---
 class LoyaltyService:
     def __init__(self, database, event_bus):
         self.db=database
@@ -321,8 +315,6 @@ class LoyaltyService:
             self.db.ex("INSERT OR REPLACE INTO vouchers VALUES (?,?,?,?)",("MIPI20",20,25000,999))
             await bus.publish("LoyaltyUnlocked", {"user_id":user_id,"voucher":"MIPI20"})
 loyalty_service = LoyaltyService(db, bus)
-
-# --- SERVICE 4: PaymentService ---
 class PaymentService:
     def verify_signature(self, merchant_ref:str, total:int, signature:str) -> bool:
         if not TRIPAY_PRIVATE_KEY: return False
@@ -363,8 +355,6 @@ class PaymentService:
                     if isinstance(ch, discord.TextChannel): await ch.send("❌ Order auto-expired MIPI STORE: tidak ada pembayaran 24 jam.")
             except: pass
 payment_service = PaymentService()
-
-# --- SERVICE 5: AuditService ---
 class AuditService:
     def __init__(self, database, event_bus):
         self.db=database
@@ -373,8 +363,6 @@ class AuditService:
     async def log(self, data: dict):
         self.db.ex("INSERT INTO audit (time, admin_id, action, detail) VALUES (?,?,?,?)",(now_str(), data.get("admin_id", data.get("actor",0)), data.get("_event","EVENT"), str(data)[:500]))
 audit_service = AuditService(db, bus)
-
-# --- SERVICE 6: DigitalService - MIPI STORE DIGITAL ---
 class DigitalService:
     def __init__(self, database):
         self.db=database
@@ -392,11 +380,9 @@ class DigitalService:
     def get_leaderboard(self):
         return self.db.ex("SELECT * FROM customers ORDER BY total_spent DESC LIMIT 5",fetch="all") or []
 digital_service = DigitalService(db)
-
 bus.subscribe("PaymentPaid", order_service.on_payment_paid)
 bus.subscribe("PaymentPaid", payment_service.on_payment_paid_notify)
 bus.subscribe("OrderCreated", payment_service.on_order_created)
-
 AI_MEM:Dict[int, List[Dict]]=defaultdict(list)
 async def ai_reply(order, msg, name):
     if not order: return f"Halo {name}! 👋 Selamat datang di MIPI STORE! Mau order? Ketik /store-panel ya!"
@@ -430,9 +416,9 @@ def cooldown(uid,sec=6):
     cooldown.cache[uid]=now; return None
 def build_storefront(guild):
     items=product_repo.list()
-    e=discord.Embed(title=f"✦ MIPI STORE ・ v10.1 DIGITAL • 10/10", description=f"*{db.get('tagline')}*\n\n🛒 **Order** = Beli + Invoice\n💬 **Support** = Tanya / Komplain\n🌐 **Dashboard Digital** = Cek di Web MIPI STORE!\n\n**Payment:** {'✅ QRIS Otomatis (Tripay)' if PAYMENT_AUTO else '📸 Manual - Kirim Bukti Foto'}", color=C_PRIMARY, timestamp=datetime.now(timezone.utc))
+    e=discord.Embed(title=f"✦ MIPI STORE ・ v10.2 DIGITAL • 10/10", description=f"*{db.get('tagline')}*\n\n🛒 **Order** = Beli + Invoice\n💬 **Support** = Tanya / Komplain\n🌐 **Dashboard Digital** = Cek di Web MIPI STORE!\n\n**Payment:** {'✅ QRIS Otomatis (Tripay)' if PAYMENT_AUTO else '📸 Manual - Kirim Bukti Foto'}", color=C_PRIMARY, timestamp=datetime.now(timezone.utc))
     if items: e.add_field(name="✦ Katalog MIPI STORE", value="\n\n".join([f"▸ **`{it.name}`** — **{rp(it.unit_price)}** / `{it.unit_label}`\n   `Stok: {it.stock_qty}` • {it.description}" for it in items]), inline=False)
-    e.add_field(name="✦ MIPI STORE Digital System v10.1", value="🌐 **Dashboard Live** - Omzet, Orders, SLA Real-time\n⚡ **EventBus** - Loose Coupling\n🎫 **Ticket State Machine** - 8 State + SLA\n🔐 **Webhook Verified + Backup .enc**", inline=False)
+    e.add_field(name="✦ MIPI STORE Digital System v10.2", value="🌐 **Dashboard Live** - Omzet, Orders, SLA Real-time\n⚡ **EventBus** - Loose Coupling\n🎫 **Ticket State Machine** - 8 State + SLA\n🔐 **Webhook Verified + Backup .enc**", inline=False)
     return e
 def build_invoice(order: Order, buyer):
     stages=["Menunggu Pembayaran","Verifikasi Bukti","Sedang Diproses","Selesai"]; cur=order.stage.value
@@ -450,7 +436,7 @@ def build_invoice(order: Order, buyer):
     if order.pay_url: e.set_image(url=order.pay_url)
     q=db.get("qris_image_url")
     if q.startswith("https://") and not order.pay_url: e.set_image(url=q)
-    e.set_footer(text=f"MIPI STORE • Dibuat: {order.created_at} • Ticket: {order.ticket_state} • Digital v10.1")
+    e.set_footer(text=f"MIPI STORE • Dibuat: {order.created_at} • Ticket: {order.ticket_state} • Digital v10.2")
     return e
 class OrderModal(discord.ui.Modal):
     def __init__(self, product: Product):
@@ -512,7 +498,7 @@ class ProductDropdown(discord.ui.Select):
     def __init__(self):
         items=product_repo.list()
         opts=[discord.SelectOption(label=it.name[:100], description=f"{rp(it.unit_price)} / {it.unit_label} • Stok: {it.stock_qty}"[:100], value=it.code, emoji="✦") for it in items[:25]] or [discord.SelectOption(label="Katalog MIPI STORE Kosong", value="none")]
-        super().__init__(placeholder="Pilih layanan MIPI STORE untuk Order...", min_values=1, max_values=1, options=opts, custom_id="mipi_dropdown_v101")
+        super().__init__(placeholder="Pilih layanan MIPI STORE untuk Order...", min_values=1, max_values=1, options=opts, custom_id="mipi_dropdown_v102")
     async def callback(self, interaction:discord.Interaction):
         code=self.values[0]
         if code=="none": await interaction.response.send_message("Katalog MIPI STORE kosong.", ephemeral=True); return
@@ -521,16 +507,16 @@ class ProductDropdown(discord.ui.Select):
         await interaction.response.send_modal(OrderModal(p))
 class StorefrontView(discord.ui.View):
     def __init__(self): super().__init__(timeout=None); self.add_item(ProductDropdown())
-    @discord.ui.button(label="Metode Bayar", style=discord.ButtonStyle.secondary, emoji="💳", custom_id="mipi_pay_v101")
+    @discord.ui.button(label="Metode Bayar", style=discord.ButtonStyle.secondary, emoji="💳", custom_id="mipi_pay_v102")
     async def pay(self, i:discord.Interaction, b:discord.ui.Button):
         e=discord.Embed(title="💳 Pembayaran Resmi - MIPI STORE", description=db.get("payment_info"), color=C_INFO); await i.response.send_message(embed=e, ephemeral=True)
-    @discord.ui.button(label="Profil Saya", style=discord.ButtonStyle.secondary, emoji="💎", custom_id="mipi_tier_v101")
+    @discord.ui.button(label="Profil Saya", style=discord.ButtonStyle.secondary, emoji="💎", custom_id="mipi_tier_v102")
     async def tier_btn(self, i:discord.Interaction, b:discord.ui.Button):
         r=db.ex("SELECT * FROM customers WHERE user_id=?",(i.user.id,),fetch="one"); spent=int(r["total_spent"]) if r else 0; cnt=int(r["total_orders"]) if r else 0
         e=discord.Embed(title=f"💎 MIPI STORE • {i.user.display_name}", description=f"**Transaksi di MIPI STORE:** `{cnt}x`\n**Total:** `{rp(spent)}`", color=C_ACCENT); await i.response.send_message(embed=e, ephemeral=True)
-    @discord.ui.button(label="Buka Ticket Support", style=discord.ButtonStyle.primary, emoji="💬", custom_id="mipi_support_v101")
+    @discord.ui.button(label="Buka Ticket Support", style=discord.ButtonStyle.primary, emoji="💬", custom_id="mipi_support_v102")
     async def support(self, i:discord.Interaction, b:discord.ui.Button): await i.response.send_modal(SupportModal())
-    @discord.ui.button(label="🏆 Leaderboard", style=discord.ButtonStyle.success, emoji="🏆", custom_id="mipi_leader_v101")
+    @discord.ui.button(label="🏆 Leaderboard", style=discord.ButtonStyle.success, emoji="🏆", custom_id="mipi_leader_v102")
     async def leader(self, i:discord.Interaction, b:discord.ui.Button):
         rows=db.ex("SELECT * FROM customers ORDER BY total_spent DESC LIMIT 5",fetch="all") or []
         if not rows: await i.response.send_message("Belum ada data MIPI STORE.", ephemeral=True); return
@@ -540,11 +526,11 @@ class StorefrontView(discord.ui.View):
             m=i.guild.get_member(int(r["user_id"])) if i.guild else None
             lines.append(f"{medals[idx]} **{m.display_name if m else f'User {r['user_id']}'}** — `{rp(int(r['total_spent']))}` ({r['total_orders']}x)")
         await i.response.send_message(embed=discord.Embed(title="🏆 MIPI STORE TOP SPENDER", description="\n\n".join(lines), color=0xFFD700), ephemeral=True)
-    @discord.ui.button(label="🌐 Dashboard Digital", style=discord.ButtonStyle.primary, emoji="🌐", custom_id="mipi_digital_v101")
+    @discord.ui.button(label="🌐 Dashboard Digital", style=discord.ButtonStyle.primary, emoji="🌐", custom_id="mipi_digital_v102")
     async def digital(self, i:discord.Interaction, b:discord.ui.Button):
         s=digital_service.get_stats()
         e=discord.Embed(title="🌐 MIPI STORE DIGITAL DASHBOARD", description=f"**Omzet MIPI STORE:** `{rp(s['omzet'])}`\n**Orders:** `{s['total_orders']}` (Hari ini: `{s['today']}`)\n**Active Tickets:** `{s['active']}`\n**SLA:** `{s['sla']}%`", color=C_PRIMARY)
-        e.add_field(name="Cara Buka", value="Buka link Railway MIPI STORE + `?key=DASHBOARD_KEY` di browser HP!", inline=False)
+        e.add_field(name="Cara Buka", value="Buka link Railway MIPI STORE + `?key=MIPI-STORE-2026-DIGITAL` di browser HP!", inline=False)
         await i.response.send_message(embed=e, ephemeral=True)
 class InvoiceView(discord.ui.View):
     def __init__(self): super().__init__(timeout=None)
@@ -557,22 +543,22 @@ class InvoiceView(discord.ui.View):
         buyer=i.guild.get_member(order.user_id) if i.guild else None
         await i.response.edit_message(embed=build_invoice(order, buyer), view=self)
         await i.followup.send(f"🎫 MIPI STORE Ticket: `{new_state.value}` oleh {i.user.mention}", ephemeral=False)
-    @discord.ui.button(label="✋ Claim", style=discord.ButtonStyle.primary, emoji="✋", custom_id="mipi_claim_v101", row=0)
+    @discord.ui.button(label="✋ Claim", style=discord.ButtonStyle.primary, emoji="✋", custom_id="mipi_claim_v102", row=0)
     async def claim(self, i:discord.Interaction, b:discord.ui.Button): await self._transition(i, TicketState.CLAIMED)
-    @discord.ui.button(label="⚙️ Proses", style=discord.ButtonStyle.primary, emoji="⚙️", custom_id="mipi_proc_v101", row=0)
+    @discord.ui.button(label="⚙️ Proses", style=discord.ButtonStyle.primary, emoji="⚙️", custom_id="mipi_proc_v102", row=0)
     async def proc(self, i:discord.Interaction, b:discord.ui.Button): await self._transition(i, TicketState.IN_PROGRESS)
-    @discord.ui.button(label="⏳ Nunggu Customer", style=discord.ButtonStyle.secondary, emoji="⏳", custom_id="mipi_wait_v101", row=0)
+    @discord.ui.button(label="⏳ Nunggu Customer", style=discord.ButtonStyle.secondary, emoji="⏳", custom_id="mipi_wait_v102", row=0)
     async def wait_cust(self, i:discord.Interaction, b:discord.ui.Button): await self._transition(i, TicketState.WAITING_CUSTOMER)
-    @discord.ui.button(label="✅ Resolve", style=discord.ButtonStyle.success, emoji="✅", custom_id="mipi_resolve_v101", row=1)
+    @discord.ui.button(label="✅ Resolve", style=discord.ButtonStyle.success, emoji="✅", custom_id="mipi_resolve_v102", row=1)
     async def resolve(self, i:discord.Interaction, b:discord.ui.Button): await self._transition(i, TicketState.RESOLVED)
-    @discord.ui.button(label="🔄 Reopen", style=discord.ButtonStyle.secondary, emoji="🔄", custom_id="mipi_reopen_v101", row=1)
+    @discord.ui.button(label="🔄 Reopen", style=discord.ButtonStyle.secondary, emoji="🔄", custom_id="mipi_reopen_v102", row=1)
     async def reopen(self, i:discord.Interaction, b:discord.ui.Button):
         order=order_repo.get_by_channel(i.channel_id or 0)
         if not order: await i.response.send_message("Invoice MIPI STORE tidak ditemukan.", ephemeral=True); return
         if isinstance(i.user, discord.Member) and not is_staff(i.user) and order.ticket_state != TicketState.RESOLVED.value:
             await i.response.send_message("❌ Cuma bisa Reopen kalo status RESOLVED di MIPI STORE.", ephemeral=True); return
         await self._transition(i, TicketState.REOPENED)
-    @discord.ui.button(label="💳 Cek Tripay", style=discord.ButtonStyle.secondary, emoji="💳", custom_id="mipi_check_v101", row=1)
+    @discord.ui.button(label="💳 Cek Tripay", style=discord.ButtonStyle.secondary, emoji="💳", custom_id="mipi_check_v102", row=1)
     async def check_pay(self, i:discord.Interaction, b:discord.ui.Button):
         if not PAYMENT_AUTO: await i.response.send_message("Tripay MIPI STORE belum setup. Mode manual.", ephemeral=True); return
         order=order_repo.get_by_channel(i.channel_id or 0)
@@ -586,7 +572,7 @@ class InvoiceView(discord.ui.View):
                 if h.author==bot.user and h.embeds: await h.edit(embed=build_invoice(upd, buyer)); break
             await i.followup.send("✅ **PAID! MIPI STORE** Order pindah ke Verifikasi Bukti.", ephemeral=True)
         else: await i.followup.send(f"⏳ Status MIPI STORE: `{status or 'UNPAID'}`", ephemeral=True)
-    @discord.ui.button(label="🔒 Tutup Ticket", style=discord.ButtonStyle.danger, emoji="🔒", custom_id="mipi_close_v101", row=2)
+    @discord.ui.button(label="🔒 Tutup Ticket", style=discord.ButtonStyle.danger, emoji="🔒", custom_id="mipi_close_v102", row=2)
     async def close(self, i:discord.Interaction, b:discord.ui.Button):
         order=order_repo.get_by_channel(i.channel_id or 0)
         if order and not order.can_be_closed_by(i.user.id, is_staff(i.user) if isinstance(i.user, discord.Member) else False):
@@ -615,9 +601,9 @@ class InvoiceView(discord.ui.View):
         if isinstance(i.channel, discord.TextChannel): await i.channel.delete(reason="MIPI STORE Archived")
 class SupportView(discord.ui.View):
     def __init__(self): super().__init__(timeout=None)
-    @discord.ui.button(label="Tutup + Rating", style=discord.ButtonStyle.danger, emoji="🔒", custom_id="mipi_support_close_v101")
+    @discord.ui.button(label="Tutup + Rating", style=discord.ButtonStyle.danger, emoji="🔒", custom_id="mipi_support_close_v102")
     async def close_support(self, i:discord.Interaction, b:discord.ui.Button): await i.response.send_modal(RatingModal())
-    @discord.ui.button(label="Panggil Admin", style=discord.ButtonStyle.primary, emoji="📣", custom_id="mipi_support_ping_v101")
+    @discord.ui.button(label="Panggil Admin", style=discord.ButtonStyle.primary, emoji="📣", custom_id="mipi_support_ping_v102")
     async def ping_admin(self, i:discord.Interaction, b:discord.ui.Button):
         srid=db.get("staff_role_id"); ping=f"<@&{srid}>" if srid.isdigit() else "**Admin MIPI STORE**"
         await i.response.send_message(f"{ping} dipanggil oleh {i.user.mention} di MIPI STORE!", ephemeral=False)
@@ -633,16 +619,16 @@ class RatingModal(discord.ui.Modal, title="MIPI STORE - Kasih Rating"):
         await interaction.response.send_message(f"Makasih ratingnya {stars} buat MIPI STORE! 🎉 Ticket ditutup dalam 3 detik.")
         await asyncio.sleep(3)
         if isinstance(interaction.channel, discord.TextChannel): await interaction.channel.delete(reason="MIPI STORE Support closed")
-class NexusBot(commands.Bot):
+class MipiBot(commands.Bot):
     def __init__(self):
         intents=discord.Intents.default(); intents.guilds=True; intents.members=True; intents.messages=True; intents.message_content=True
         super().__init__(command_prefix="!", intents=intents)
     async def setup_hook(self):
         await db.init_pg()
         self.add_view(StorefrontView()); self.add_view(InvoiceView()); self.add_view(SupportView()); await self.tree.sync()
-bot=NexusBot()
+bot=MipiBot()
 @bot.event
-async def on_ready(): print(f"[MIPI STORE v10.1 DIGITAL ONLINE] {bot.user} | Desain 10/10 + Ticket 10/10")
+async def on_ready(): print(f"[MIPI STORE v10.2 DIGITAL ONLINE] {bot.user} | Desain 10/10 + Ticket 10/10")
 @bot.event
 async def on_message(message:discord.Message):
     if message.author.bot or not message.guild: return
@@ -688,14 +674,14 @@ async def on_message(message:discord.Message):
                         await asyncio.sleep(1.2)
                         await message.reply(await ai_reply(order, message.content, message.author.display_name))
     await bot.process_commands(message)
-@bot.tree.command(name="store-panel", description="Kirim panel MIPI STORE v10.1 Digital")
+@bot.tree.command(name="store-panel", description="Kirim panel MIPI STORE v10.2 Digital")
 @app_commands.default_permissions(manage_guild=True)
 async def panel_cmd(interaction:discord.Interaction):
     await interaction.response.defer(ephemeral=True)
     if not isinstance(interaction.channel, discord.TextChannel): await interaction.followup.send("❌ Di text channel.", ephemeral=True); return
     msg=await interaction.channel.send(embed=build_storefront(interaction.guild), view=StorefrontView())
     db.ex("INSERT OR IGNORE INTO panels VALUES (?,?)",(interaction.channel.id, msg.id))
-    await interaction.followup.send("✅ Panel MIPI STORE v10.1 DIGITAL aktif! Desain 10/10 + Ticket 10/10", ephemeral=True)
+    await interaction.followup.send("✅ Panel MIPI STORE v10.2 DIGITAL aktif! Desain 10/10 + Ticket 10/10", ephemeral=True)
 @bot.tree.command(name="store-config", description="Config MIPI STORE")
 @app_commands.default_permissions(administrator=True)
 async def config_cmd(interaction:discord.Interaction, ticket_category:Optional[discord.CategoryChannel]=None, staff_role:Optional[discord.Role]=None, log_channel:Optional[discord.TextChannel]=None, qris_image_url:Optional[str]=None, support_category:Optional[discord.CategoryChannel]=None):
@@ -728,11 +714,11 @@ async def verify(interaction:discord.Interaction, order_id:str):
     hist="\n".join([f"{t['from_state']} -> {t['to_state']} by <@{t['actor_id']}>" for t in trans]) or "Belum ada transisi"
     e=discord.Embed(title=f"🔐 MIPI STORE Verifikasi `{o.order_id}`", description=f"**Status:** {'✅ VALID' if valid else '🚨 TIDAK VALID'}\n**Total:** `{rp(o.total_amount)}`\n**Stage:** `{o.stage.value}`\n**Ticket:** `{o.ticket_state}`\n\n**📜 Ticket History MIPI STORE:**\n{hist}", color=C_SUCCESS if valid else C_DANGER)
     await interaction.response.send_message(embed=e, ephemeral=True)
-@bot.tree.command(name="store-stats", description="Statistik MIPI STORE v10.1 Digital")
+@bot.tree.command(name="store-stats", description="Statistik MIPI STORE v10.2 Digital")
 @app_commands.default_permissions(manage_guild=True)
 async def stats(interaction:discord.Interaction):
     s=digital_service.get_stats()
-    e=discord.Embed(title="📊 Statistik MIPI STORE v10.1 DIGITAL - DESAIN 10/10 + TICKET 10/10", description=f"**Total:** `{s['total_orders']}` (Hari ini: `{s['today']}`)\n**Selesai:** `{s['done']}`\n**Omzet MIPI STORE:** `{rp(s['omzet'])}`\n**Active:** `{s['active']}`\n**Escalated (SLA):** `{s['escalated']}`\n**SLA:** `{s['sla']}%`\n**Payment:** `{'AUTO Tripay' if PAYMENT_AUTO else 'MANUAL'}`\n**Desain:** `10/10 SOLID + EventBus`\n**Ticket:** `10/10 State Machine + SLA`\n**Digital:** `Dashboard Live + API`", color=C_PRIMARY)
+    e=discord.Embed(title="📊 Statistik MIPI STORE v10.2 DIGITAL", description=f"**Total:** `{s['total_orders']}` (Hari ini: `{s['today']}`)\n**Selesai:** `{s['done']}`\n**Omzet MIPI STORE:** `{rp(s['omzet'])}`\n**Active:** `{s['active']}`\n**Escalated:** `{s['escalated']}`\n**SLA:** `{s['sla']}%`\n**Payment:** `{'AUTO Tripay' if PAYMENT_AUTO else 'MANUAL'}`", color=C_PRIMARY)
     await interaction.response.send_message(embed=e, ephemeral=True)
 @bot.tree.command(name="ticket-history", description="Lihat history ticket MIPI STORE")
 async def ticket_hist(interaction:discord.Interaction, order_id:str):
@@ -743,8 +729,6 @@ async def ticket_hist(interaction:discord.Interaction, order_id:str):
     lines=[f"`{t['created_at']}`: **{t['from_state']}** -> **{t['to_state']}** oleh <@{t['actor_id']}>" for t in trans]
     e=discord.Embed(title=f"📜 MIPI STORE Ticket History `{o.order_id}`", description="\n".join(lines), color=C_INFO)
     await interaction.response.send_message(embed=e, ephemeral=True)
-
-# ================= LAYER 5: PRESENTATION - WEB DIGITAL MIPI STORE =================
 def digital_html():
     s=digital_service.get_stats()
     live=digital_service.get_live_orders(8)
@@ -760,7 +744,7 @@ def digital_html():
     for idx, r in enumerate(leaders):
         leader_rows+=f"<tr><td>{medals[idx]}</td><td>User {r['user_id']}</td><td>{r['total_orders']}x</td><td><b>{rp(int(r['total_spent']))}</b></td></tr>"
     if not leader_rows: leader_rows="<tr><td colspan='4' style='text-align:center;opacity:0.6'>Belum ada data MIPI STORE</td></tr>"
-    return f"""<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>MIPI STORE v10.1 DIGITAL</title><style>
+    return f"""<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>MIPI STORE v10.2 DIGITAL</title><style>
     *{{font-family:'Segoe UI',system-ui,sans-serif;box-sizing:border-box}} body{{background:#0f0f1a;color:#fff;margin:0;padding:16px}}
     .top{{background:linear-gradient(90deg,#F7B2BD,#CDB4DB,#A2D2FF);padding:20px;border-radius:20px;color:#141622;display:flex;justify-content:space-between;align-items:center}}
     .top h1{{margin:0;font-size:26px}} .top p{{margin:4px 0 0;opacity:0.8}} .live{{background:#95D5B2;color:#141622;padding:6px 12px;border-radius:20px;font-weight:700;font-size:12px}}
@@ -773,7 +757,7 @@ def digital_html():
     .btn{{display:inline-block;background:#F7B2BD;color:#141622;padding:10px 18px;border-radius:12px;text-decoration:none;font-weight:700;margin:4px}}
     @media(max-width:700px){{.grid{{grid-template-columns:1fr 1fr}} .top{{flex-direction:column;align-items:flex-start;gap:10px}} table{{font-size:12px}}}}
     </style></head><body>
-    <div class='top'><div><h1>✦ MIPI STORE v10.1 DIGITAL</h1><p>Desain 10/10 • Ticket 10/10 • Live Dashboard • Digital System</p></div><div class='live'>🟢 LIVE • Auto Refresh 10s</div></div>
+    <div class='top'><div><h1>✦ MIPI STORE v10.2 DIGITAL</h1><p>Desain 10/10 • Ticket 10/10 • Live Dashboard • Digital System</p></div><div class='live'>🟢 LIVE • Auto Refresh 10s</div></div>
     <div class='grid'>
       <div class='card'><small>💰 TOTAL OMZET MIPI STORE</small><b>{rp(s['omzet'])}</b><span class='green'>▲ +12.5% minggu ini</span></div>
       <div class='card'><small>🛒 TOTAL ORDERS</small><b>{s['total_orders']}</b><span>Hari ini: <b style='display:inline;font-size:16px'>{s['today']}</b></span></div>
@@ -785,7 +769,7 @@ def digital_html():
       <div class='box'><h3 style='margin:0 0 10px'>🏆 MIPI STORE Top Spender</h3><table><tr><th>Rank</th><th>User</th><th>Orders</th><th>Total</th></tr>{leader_rows}</table></div>
       <div class='qris'><h3 style='margin:0'>💳 QRIS Digital - MIPI STORE</h3><p style='opacity:0.8'>Scan QR di invoice Discord / Dashboard<br>Auto-verifikasi via Tripay • Expires 24 jam<br>Payment: <b>{'✅ AUTO Tripay' if PAYMENT_AUTO else '📸 MANUAL'}</b></p><a class='btn' href='/api/orders?key={DASHBOARD_KEY}'>📥 Lihat API Orders</a><a class='btn' href='/api/stats?key={DASHBOARD_KEY}' style='background:#CDB4DB'>📊 API Stats</a><p style='font-size:12px;opacity:0.6'>MIPI STORE DIGITAL SYSTEM • SLA Target 99% • Backup Terenkripsi .enc</p></div>
     </div>
-    <p style='text-align:center;opacity:0.5;font-size:12px'>MIPI STORE DIGITAL SYSTEM v10.1 • Refresh tiap 10 detik • Desain 10/10 • Ticket 10/10</p>
+    <p style='text-align:center;opacity:0.5;font-size:12px'>MIPI STORE DIGITAL SYSTEM v10.2 • Refresh tiap 10 detik • Desain 10/10 • Ticket 10/10</p>
     <script>setTimeout(()=>location.reload(),10000)</script></body></html>"""
 if HAS_WEB:
     app=FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -794,13 +778,13 @@ if HAS_WEB:
         return bool(tok) and hmac.compare_digest(tok, DASHBOARD_KEY)
     @app.get("/", response_class=HTMLResponse)
     async def home(req:Request):
-        if not _auth(req): return HTMLResponse("<h3>401 Unauthorized - MIPI STORE - Masukkan ?key=DASHBOARD_KEY</h3>", status_code=401)
+        if not _auth(req): return HTMLResponse("<h3>401 Unauthorized - MIPI STORE - Masukkan ?key=MIPI-STORE-2026-DIGITAL</h3>", status_code=401)
         return digital_html()
     @app.get("/api/stats")
     async def api_stats(req:Request):
         if not _auth(req): raise HTTPException(401,"Unauthorized")
         s=digital_service.get_stats()
-        return JSONResponse({"store":"MIPI STORE","version":"v10.1 DIGITAL","design":"10/10","ticket":"10/10","digital":True,"payment":"AUTO" if PAYMENT_AUTO else "MANUAL","stats":s})
+        return JSONResponse({"store":"MIPI STORE","version":"v10.2 DIGITAL","design":"10/10","ticket":"10/10","digital":True,"payment":"AUTO" if PAYMENT_AUTO else "MANUAL","stats":s})
     @app.get("/api/orders")
     async def api_orders(req:Request):
         if not _auth(req): raise HTTPException(401,"Unauthorized")
@@ -836,7 +820,7 @@ if HAS_WEB:
             ch=bot.get_channel(int(order.channel_id)) if order.channel_id else None
             if isinstance(ch, discord.TextChannel):
                 upd=order_repo.get_by_id(merchant_ref)
-                await ch.send(f"✅ **PEMBAYARAN DITERIMA OTOMATIS VIA TRIPAY - MIPI STORE!** Total `{rp(total)}` terverifikasi! Cek Dashboard Digital MIPI STORE!")
+                await ch.send(f"✅ **PEMBAYARAN DITERIMA OTOMATIS VIA TRIPAY - MIPI STORE!** Total `{rp(total)}` terverifikasi!")
                 async for h in ch.history(limit=10, oldest_first=True):
                     if h.author==bot.user and h.embeds:
                         buyer=ch.guild.get_member(int(upd.user_id)) if ch.guild else None
@@ -880,7 +864,7 @@ async def auto_backup_loop():
             log_id=db.get("log_channel_id")
             if log_id.isdigit():
                 ch=bot.get_channel(int(log_id))
-                if isinstance(ch, discord.TextChannel): await ch.send(content=f"💾 **Backup Terenkripsi MIPI STORE v10.1** `{bn}`", file=discord.File(bn))
+                if isinstance(ch, discord.TextChannel): await ch.send(content=f"💾 **Backup Terenkripsi MIPI STORE v10.2** `{bn}`", file=discord.File(bn))
             try: os.remove(bn)
             except: pass
         except Exception as e: print(f"[BACKUP MIPI] {e}")
@@ -898,7 +882,7 @@ async def payment_poller_loop():
                 if status=="PAID":
                     await bus.publish("PaymentPaid", {"order_id":str(o["order_id"]),"total":int(o["total_amount"])})
                     ch=bot.get_channel(int(o["channel_id"]))
-                    if isinstance(ch, discord.TextChannel): await ch.send(f"✅ **PEMBAYARAN DITERIMA MIPI STORE!** (via poller) Total `{rp(int(o['total_amount']))}` terverifikasi!")
+                    if isinstance(ch, discord.TextChannel): await ch.send(f"✅ **PEMBAYARAN DITERIMA MIPI STORE!** Total `{rp(int(o['total_amount']))}` terverifikasi!")
         except Exception as e: print(f"[POLLER MIPI] {e}")
 async def run_web():
     if not HAS_WEB: return
